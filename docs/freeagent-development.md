@@ -54,9 +54,9 @@ A change belongs in utility if it makes sense without naming the feature that pr
 primitive in its own commit, with a standalone test and any needed documentation. A small feature-specific fix
 still belongs on that feature's branch.
 
-- **Shared primitive:** A proposed `pre_turn` hook would define when the event fires, its payload and failure
-  behavior. The hook must work without messaging. Choosing what messages to read or deliver belongs to
-  `feature/inter-communications`. This is an example, not an existing hook.
+- **Shared primitive:** For `pre_turn`, utility owns the firing point, payload and failure behavior. The hook must
+  work without messaging. Choosing what messages to read or deliver belongs to `feature/inter-communications`.
+  See [Hooks](config.md#commands-trust-and-hooks) for the events available in the current checkout.
 - **Selective reuse:** When another branch will need a patch, make it on a short `utility/<topic>` branch from
   `project/conventions`. Bring that same commit into `feature/utility` and the consumer. This shares history without
   importing unrelated fixes. For an already isolated commit on the collection branch, `git cherry-pick -x <sha>`
