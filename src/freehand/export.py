@@ -152,6 +152,7 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
                 yield {"kind": "shared", "text": text}
             else:
                 yield {"kind": "user", "text": user_text(text), "queued": bool(ev.get("queued")),
+                       **({"continuation": True} if ev.get("continuation") else {}),
                        "images": int(ev.get("images") or 0), "ts": ev.get("ts")}
         elif kind == "assistant":
             text = str(ev.get("text", ""))
@@ -335,7 +336,8 @@ def export_html(d: Path) -> str:
         k = e["kind"]
         if k == "user":
             pics = "".join(_img(p) for p in [next(images, None) for _ in range(e["images"])] if p)
-            label = "You" + (" · sent while the model worked" if e.get("queued") else "")
+            label = "Agent continuation" if e.get("continuation") else "You"
+            label += " · sent while the model worked" if e.get("queued") else ""
             out.append(f'<div class="entry"><div class="label">{label}</div><div class="you">{html.escape(e["text"])}'
                        f'</div>{pics}</div>')
         elif k == "shared":

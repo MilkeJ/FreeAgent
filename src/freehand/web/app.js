@@ -909,7 +909,9 @@ function addTool(name, args) {
   const cmd = el("span", description ? "cmd description" : "cmd");
   if (description) cmd.textContent = description;
   else if (name === "bash") cmd.append(icon("prompt"), String(args.command ?? ""));
-  else if (name === "request_user_input") {
+  else if (name === "queue_continuation") {
+    cmd.textContent = `Queue continuation: ${args?.next_step || "recommended next steps"}`;
+  } else if (name === "request_user_input") {
     cmd.textContent = Array.isArray(args?.questions) ? args.questions.map((q) => q?.title).join(" · ") : "Question";
   } else cmd.textContent = `${name} ${JSON.stringify(args)}`;
   const status = el("span", "status", "running");
@@ -1162,6 +1164,7 @@ function setWorking(on) {
 }
 
 function tick() {
+  if (view.state?.continuation?.deadline) hint();
   const titles = log.querySelectorAll(".turn.live > summary > .shimmer");
   const title = titles[titles.length - 1];
   if (title && title.dataset.label !== liveLabel()) {
@@ -1765,6 +1768,11 @@ function showEvent(ev) {
       if (!view.replaying) log.querySelector(".welcome")?.remove();
       closeBlocks();
       endGroup();
+      if (!view.replaying && !ev.queued && view.state?.continuation?.deadline) {
+        view.state.continuation.deadline = null;
+        view.turnStart = Date.now();
+        hint();
+      }
       if (!view.replaying) removeWaiting(ev);
       if (view.sentPics && !ev.queued && !ev.pics) { ev = { ...ev, pics: view.sentPics }; view.sentPics = null; }
       if (!ev.queued) {
@@ -1780,7 +1788,7 @@ function showEvent(ev) {
         (view.replayRoot || log).querySelectorAll(".again").forEach((b) => b.remove());
         if (!view.replaying) setChanges(null);        // a new message: nothing has changed since it yet
       }
-      view.sent.push(ev.text);
+      if (!ev.continuation) view.sent.push(ev.text);
       const mine = add(userNode(ev));
       mine.dataset.at = view.clock;
       if (!view.replaying) {                          // just sent: it settles into place; history is simply there
@@ -3118,7 +3126,9 @@ function drawModel() {
 function hint() {
   const busy = view.state && view.state.busy;
   const stopping = busy && view.state && view.state.stopping;
+  const deadline = busy && view.state?.continuation?.deadline;
   const left = stopping ? "Stopping…"
+    : deadline ? `Continuing in ${Math.max(0, Math.ceil(deadline - Date.now() / 1000))}s · Esc cancels`
     : busy ? (view.state && view.state.steer ? `Enter steers · ${MOD}Enter queues · Esc stops`
       : `Enter sends for the next step · ${MOD}Enter queues · Esc stops`)
     : view.state && view.state.elsewhere ? "Working in another Freehand window or terminal: followed here as it goes"
@@ -4831,11 +4841,29 @@ const runShell = async (text) => {
   }
 };
 
+async function continuationCommand(arg = "") {
+  if (!["", "on", "off"].includes(arg)) { toast("Use /continuation [on|off]"); return; }
+  try {
+    if (!view.session && arg === "on" && !(await ensureSession())) return;
+    if (view.session && arg) {
+      const sid = view.session;
+      const { state } = await api(at("config"), { key: "continuation", value: arg === "on" });
+      if (sid !== view.session) return;
+      // Disabling during the countdown can deliver idle before this HTTP reply.
+      setState({ ...view.state, continuation: state.continuation });
+    }
+    const c = view.state?.continuation;
+    const status = c?.enabled ? `on · ${c.delay_s}s delay · limit ${c.max_consecutive_turns || "unlimited"}` : "off";
+    toast(`Continuation: ${status} (this session)`);
+  } catch (err) { notice(err.message); }
+}
+
 // What typing "/" offers. Each does its thing here, in the page; nothing of it goes to the model.
 const COMMANDS = [
   ["/new", "start a new session in this folder", () => clearSession()],
   ["/model", "switch the model", () => pickModelAndEffort()],
   ["/effort", "reasoning effort", () => pickEffort($("model"))],
+  ["/continuation", "model-directed continuation for this session (on/off)", continuationCommand],
   ["/diff", "what the files changed since your last message", () => showChanges()],
   ["/undo", "put the files back as they were before your last message", () => undo()],
   ["/rewind", "go back to before one of your messages", () => pickRewind()],

@@ -785,6 +785,7 @@ class Agent:
             self.user = "the current user"
         self.provider: Any = _providers.get(None)
         self.user_input: Any = None  # only interfaces that can collect answers install this tool
+        self.continuation: Any = None  # only interactive hosts with a deferred-turn worker install this tool
         self._interactive = True
 
     @property
@@ -792,6 +793,8 @@ class Agent:
         specs = tool_specs(self.user, interactive=self._interactive)
         if self._interactive and self.user_input is not None:
             specs.append(self.user_input.spec)
+        if self._interactive and self.continuation is not None and self.continuation.available:
+            specs.append(self.continuation.spec)
         return specs
 
     # ---- files -------------------------------------------------------------------------------------------------- #
@@ -1848,7 +1851,10 @@ class Agent:
                 self.load_transcript_if_edited(when="between turns")    # e.g. edited by the person with /context
                 self.flush_notes()
                 self.items.append(self.provider.user([{"type": "input_text", "text": text}, *(images or [])]))
-                self.journal("user", text=text, images=len(images or []))
+                # The wire role is user; keep authorship separate for history and exports.
+                automatic = interactive and self.continuation is not None and self.continuation.following
+                self.journal("user", text=text, images=len(images or []),
+                             **({"continuation": True} if automatic else {}))
                 self.meta["status"] = "running"
                 self.save_transcript()
                 status, summary = self.run_turn(interactive=interactive)
@@ -2062,6 +2068,9 @@ class Agent:
                             result = self.tool_bash(args, k)
                         elif name == "request_user_input" and interactive and self.user_input is not None:
                             result = self.user_input(args, self._check_cancel)
+                            self.journal("tool_result", tool=name, result=result)
+                        elif name == "queue_continuation" and interactive and self.continuation is not None:
+                            result = self.continuation(args, self._check_cancel)
                             self.journal("tool_result", tool=name, result=result)
                         else:
                             result = f"unknown tool {name}"

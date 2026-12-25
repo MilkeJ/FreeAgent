@@ -229,6 +229,31 @@ No extra inference request is needed, and no reasoning summary is required.
 
 When disabled, neither the extra prompt nor new reminders are added; earlier conversation history is left intact.
 
+### Model-directed continuation
+
+Off by default. In the terminal, web or desktop, use `/continuation on` to let the model queue a new turn in
+**this conversation only**. `/continuation` shows the setting and `/continuation off` withdraws a pending
+continuation and removes the tool without interrupting the current answer. The setting survives resume, but
+new conversations and forks start off. Headless runs, ACP and the standalone runtime do not offer this tool.
+
+When enabled, the model can call `queue_continuation` with a `next_step` before giving its final answer. A call
+without arguments uses “Please continue with your recommended next steps.” Only the first valid call per turn
+is queued. FreeAgent waits for the completed answer and `post_turn`, then runs the next objective through the
+usual user-input path, labeled `Agent Continuation:`. This is a model-authored follow-up, not new authorization.
+It is literal text, not a slash command or shell command. No system prompt changes or automatic planning are involved.
+
+Each follow-up can queue another. In `~/.freehand/config.json`, set defaults for **new** sessions, for example:
+
+```json
+{"continuation": {"max_consecutive_turns": 0, "delay_s": 3}}
+```
+
+`max_consecutive_turns` counts additional turns, not individual requests. `0` means unlimited. Each turn can
+consume tokens and incur costs; existing session budgets still apply. `delay_s` is the wait after each answer;
+`0` starts immediately. Neither setting opts a session in. On a failure or interruption the queue is discarded.
+During the countdown, Esc or Stop (also Ctrl-C in the terminal) cancels the chain. Real messages take priority.
+Pending work is in memory only; reopening a session never replays a scheduled action.
+
 ### Optional next-question suggestions (web and desktop)
 
 **Settings → General → Next question** is off by default and has its own cost confirmation and scope selector.

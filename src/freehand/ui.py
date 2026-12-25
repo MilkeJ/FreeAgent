@@ -42,6 +42,7 @@ from rich.text import Text
 
 from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, questions,
                       session, style, tui, usercommands)
+from freehand.continuation import Continuation
 from freehand.deferred import DeferredTurn
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
@@ -57,6 +58,7 @@ COMMAND_GROUPS = [
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
+        "/continuation": "show or change model-directed continuation for this session (on/off)",
         "/thinking": "show the model's reasoning summaries (full) or leave them out",
         "/export": "save this session as a web page (or Markdown: /export notes.md)",
     }),
@@ -1031,7 +1033,7 @@ class Renderer:
     def tool_start(self, name: str, args: dict[str, Any]) -> None:
         self.close_line()
         self.tool, self.phase, self.phase_t0 = (name, args), "tool", time.time()
-        if name == "request_user_input":
+        if name in ("request_user_input", "queue_continuation"):
             self.end_group()
             return
         if self.live and name == "bash":
@@ -1057,6 +1059,9 @@ class Renderer:
         self.spinner.stop()
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
         self.tool_file, self.heard = None, True
+        if name == "queue_continuation":
+            self.notice(f"Continuation: {clean(result)}", "dim")
+            return
         if name == "request_user_input":
             status, detail = questions.receipt(result)
             if status != "Asked":
@@ -1249,7 +1254,7 @@ class Renderer:
             self.interrupted()
         elif k == "turn_end" and entry.get("status") not in (None, "replied", "done"):
             self.close_turn(Text(f"{entry['status']}: {entry.get('summary') or ''}".rstrip(": "), style="err"))
-        elif k == "request_user_input" and entry.get("result"):
+        elif k in ("request_user_input", "queue_continuation") and entry.get("result"):
             self.tool_end(k, entry["args"], entry["result"]["result"])
         elif k == "bash" and entry.get("stopped") and not entry.get("result") and "_truncated" not in entry["args"]:
             self.tool_start("bash", entry["args"])          # stopped with Esc: "Ran … · stopped", as it read live
@@ -1286,8 +1291,8 @@ class Interactive:
     """The input stays at the bottom while the model works in a background thread. Enter while it works sends a
     message for its next step; Esc or Ctrl-C stops the turn; Ctrl-D quits when idle."""
 
-    BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
-               "/mouse"}
+    BUSY_OK = {"/continuation", "/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy",
+               "/quit", "/vim", "/mouse"}
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
@@ -1363,6 +1368,7 @@ class Interactive:
         self.agent.steerable = True                # someone types here: a message can steer a running response
         hooks.attach(self.agent, session_dir, self.cwd)
         self.resumed = bool(self.agent.start())
+        self.agent.continuation = Continuation(self.dir, self.agent.cfg, self.after_turn, self.queue_lock)
         self.fresh = not self.resumed or not self.agent.items
         self.renderer.workdir = Path(self.agent.cfg.get("workdir") or self.cwd)
         self.renderer.server = urlparse_host(self.agent.cfg.get("api_base"))
@@ -1465,7 +1471,9 @@ class Interactive:
             parts.append(f"↓ {kfmt(tokens).lower()} tokens")
         if not self.stopping:
             parts.append("esc to interrupt")
-        doing = "Stopping" if self.stopping else r.doing()
+        remaining = self.after_turn.remaining()
+        doing = "Stopping" if self.stopping else (f"Continuing in {math.ceil(remaining)}s"
+                                                  if remaining is not None else r.doing())
         while len(parts) > 1 and tui.get_cwidth(doing) + len("  " + " · ".join(parts)) + 5 > width:
             parts.pop()                                   # what is being done comes before the key and the count
         tail = "  " + " · ".join(parts)
@@ -2607,6 +2615,19 @@ class Interactive:
                 self.say(f"{model} takes the effort {efforts_text(offered)}", "err")
             self.say(f"Reasoning effort: {effort_label(self.agent.cfg.get('reasoning_effort'), offered)}")
             self.status_cmd.trigger()
+        elif cmd == "/continuation":
+            tool = self.agent.continuation
+            if arg in ("on", "off"):
+                try:
+                    tool.set_enabled(arg == "on")
+                except (ValueError, OSError) as exc:
+                    self.say(f"Could not save continuation setting: {exc}", "err")
+                    return None
+            elif arg:
+                self.say("Use /continuation [on|off]", "err")
+                return None
+            status = f"on · {tool.delay:g}s delay · limit {tool.limit or 'unlimited'}" if tool.enabled else "off"
+            self.say(f"Continuation: {status} (this session)")
         elif cmd == "/thinking":
             modes = Renderer.THINKING
             if not arg:
