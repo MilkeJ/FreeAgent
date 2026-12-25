@@ -42,6 +42,7 @@ from rich.text import Text
 
 from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, questions,
                       session, style, tui, usercommands)
+from freehand.deferred import DeferredTurn
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots
@@ -1351,6 +1352,7 @@ class Interactive:
     def open(self, session_dir: Path) -> None:
         self.dir = session_dir
         self.agent = Agent(session_dir)
+        self.after_turn = DeferredTurn(self.queue_lock)
         if session_dir not in self.question_boxes:
             self.question_boxes[session_dir] = questions.Questions(self.queue_lock, self.refresh, self.send_answer)
         self.questions = self.question_boxes[session_dir]
@@ -1530,6 +1532,7 @@ class Interactive:
     def interrupt(self) -> None:
         if self.busy:
             self.stopping = True
+            self.after_turn.clear()
             self.agent.cancel()
             self.questions.clear()
             self.refresh()
@@ -1885,6 +1888,7 @@ class Interactive:
                                          "message is back in the input.", "warn")
                     self.prefill = text
                     return None
+                self.after_turn.clear()
                 self.queued.append(text)
                 self.sent_as[text] = model_text
                 self.agent.queue_message(model_text)
@@ -1928,7 +1932,9 @@ class Interactive:
             return
         shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"
         if self.busy:
-            self.agent.queue_message(shared)
+            with self.queue_lock:
+                self.after_turn.clear()
+                self.agent.queue_message(shared)
         else:
             try:
                 self.agent.add_user_context(shared)
@@ -1956,6 +1962,7 @@ class Interactive:
     def send_answer(self, text: str) -> None:
         # The answer is literal user text, not a slash command, shell command or file mention.
         if self.busy:
+            self.after_turn.clear()
             self.queued.append(text)
             self.agent.queue_message(text)
         else:
@@ -1970,6 +1977,7 @@ class Interactive:
         self.renderer.stream_chars = 0
 
         def finish() -> None:
+            self.after_turn.clear()
             self.return_pending()
             self.stopping = False
             self.renderer.close_line()
@@ -1985,13 +1993,20 @@ class Interactive:
                         break
                     attached = []
                     with self.queue_lock:
-                        leftovers = self.agent.take_inbox()   # sent after the model's last step: the next message
-                        if not leftovers:
-                            finished = True
-                            finish()
-                            return
-                        self.queued.clear()
-                    message = "\n\n".join(leftovers)
+                        if self.stopping:
+                            break
+                        message = None if self.queued else self.after_turn.take(self.refresh)
+                        if message is None:
+                            self.after_turn.clear()
+                            leftovers = self.agent.take_inbox()
+                            if not leftovers:
+                                finished = True
+                                finish()
+                                return
+                            self.queued.clear()
+                            message = "\n\n".join(leftovers)
+                        self.turn_t0 = time.time()
+                        self.renderer.stream_chars = 0
                     self.renderer.user(message)
             finally:
                 if not finished:
