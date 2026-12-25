@@ -34,8 +34,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, ui, usercommands,
-                      workbench)
+from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, snapshots, ui,
+                      usercommands, workbench)
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
 from freehand.runtime import auth, osutil, providers
@@ -644,7 +644,7 @@ class Hub:
     def sign_in_copilot(self, allow_plaintext: bool = False) -> dict[str, Any]:
         from freehand.runtime import copilot
         if not copilot.available():
-            raise ApiError(400, copilot.INSTALL)
+            raise ApiError(400, copilot.install_hint())
         if not allow_plaintext:
             # Nothing is started: the page asks first, so that no device code is issued for a sign-in that the
             # runtime, its keychain turned off, could then only keep in a file the person never agreed to.
@@ -789,6 +789,7 @@ class Hub:
         (code "needs_trust")."""
         if self.workbench.config_problem():
             raise ApiError(409, "Fix the invalid configuration in Service health before starting a conversation.")
+        session.sync_catalog_later()                 # a server stays up for days; a start is not often enough
         if cwd is not None and session.trust(cwd) is None:
             raise ApiError(409, "Do you trust the files in this folder?", "needs_trust",
                            project=session.project_key(cwd))
@@ -1229,7 +1230,14 @@ class Handler(BaseHTTPRequestHandler):
             hub.on_shutdown()
             return {"ok": True}
         if parts == ["api", "trust"]:
-            session.set_trust(hub.folder(data.get("cwd")), bool(data.get("trusted")))
+            folder = hub.folder(data.get("cwd"))
+            session.set_trust(folder, bool(data.get("trusted")))
+            if data.get("trusted"):
+                snapshots.warm_async(folder)
+            return {"ok": True}
+        if parts == ["api", "warm-snapshot"]:
+            if data.get("cwd"):
+                snapshots.warm_async(hub.folder(data["cwd"]))
             return {"ok": True}
         if parts == ["api", "sessions"]:
             return {"id": hub.create(hub.location(data), data.get("worktree")).dir.name}
@@ -1325,10 +1333,14 @@ class Handler(BaseHTTPRequestHandler):
                 paths = data.get("paths")
                 if not (isinstance(paths, list) and paths and all(isinstance(p, str) for p in paths)):
                     raise ApiError(400, "Choose the files to put back.")
-                return c.revert_files(paths)
+                hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
+                to = data.get("to")
+                if to is not None and not (isinstance(to, str) and re.fullmatch(r"[0-9a-f]{40,64}", to)):
+                    raise ApiError(400, "That is not a checkpoint.")
+                return c.revert_files(paths, data.get("commit"), to)
             if action == "put-back":
                 hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
-                return {**c.put_back(), "state": c.state()}
+                return {**c.put_back(str(data["recovery"]) if "recovery" in data else None), "state": c.state()}
             if action == "undo":
                 hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
                 return {**c.undo(), "state": c.state()}
@@ -1372,7 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "suggestion":
                 return c.suggest(str(data.get("turn") or ""), cancel=data.get("cancel") is True)
             if action == "config":
-                c.configure(str(data.get("key")), data.get("value"))
+                c.configure(str(data.get("key")), data.get("value"), data.get("connection"))
                 return {"state": c.state()}
             if action == "title":
                 session.set_title(c.dir, " ".join(str(data.get("title") or "").split())[:200])
@@ -1383,6 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     hub = Hub(cwd)
+    session.sync_catalog_later()
     handler = type("FreehandHandler", (Handler,), {"hub": hub})
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
