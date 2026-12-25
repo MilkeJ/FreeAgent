@@ -68,7 +68,7 @@ def inventory(root: Path) -> tuple[int, int, bool]:
 
 
 def all_records(trash: bool = False) -> list[dict]:
-    root = auth.home() / ("trash" if trash else "sessions")
+    root = auth.state_home() / ("trash" if trash else "sessions")
     return [{**session.info(p), "id": p.name, "trash": trash} for p in root.glob("*")
             if p.is_dir() and not p.is_symlink() and (p / "session.json").is_file()]
 
@@ -461,7 +461,7 @@ class Workbench:
         if action == "workspaces":
             records = all_records() + all_records(True)
             rows = []
-            for path in sorted((auth.home() / "workspaces").glob("*")):
+            for path in sorted((auth.state_home() / "workspaces").glob("*")):
                 if not path.is_dir() or path.is_symlink():
                     continue
                 size, count, cut = inventory(path)
@@ -640,14 +640,14 @@ class Workbench:
         if action == "restore":
             name = data.get("id")
             require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", name), "Invalid trash entry.")
-            source = inside(auth.home() / "trash", name)
+            source = inside(auth.state_home() / "trash", name)
             require(source.is_dir() and (source / "session.json").is_file(), "Not a session.")
             target = session.sessions_dir() / name
             require(not target.exists(), "A session already has this name; nothing was overwritten.", 409)
             shutil.move(str(source), str(target))
             return {"id": name}
         if action == "cleanup":
-            root = auth.home() / "workspaces"
+            root = auth.state_home() / "workspaces"
             path = inside(root, data.get("id", ""))
             require(path.parent == root.resolve() and path.is_dir(), "Select a workspace.")
             require(data.get("confirm") == path.name, "Type the workspace ID to confirm removal.")
@@ -664,9 +664,9 @@ class Workbench:
             name = data.get("id")
             require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", name), "Invalid trash entry.")
             require(data.get("confirm") == name, "Type the session ID to permanently delete it.")
-            path = inside(auth.home() / "trash", name)
+            path = inside(auth.state_home() / "trash", name)
             require((path / "session.json").is_file(), "Not a session.")
-            trash = auth.home() / "trash"
+            trash = auth.state_home() / "trash"
             require(not (trash / name).is_symlink(), "Not a session.")
             safepath.remove(trash, trash / name)
             return {"ok": True}

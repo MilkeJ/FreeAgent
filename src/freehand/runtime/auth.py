@@ -5,8 +5,8 @@ The first sign-in registers this app with `client_id=dynamic_agent_client`; Open
 the user and workspace, which every later sign-in and refresh uses. The access token is a Bearer token for the normal
 `api.openai.com/v1/responses` endpoint and draws on the user's ChatGPT plan usage.
 
-Credentials live in $FREEHAND_HOME/auth.json (default ~/.freehand), written atomically with mode 0600. Tokens are never
-logged or printed. Standard library only, Python 3.9+.
+Credentials live in the state directory (default ~/.freehand), written atomically with mode 0600. Tokens are
+never logged or printed. Standard library only, Python 3.9+.
 """
 from __future__ import annotations
 
@@ -81,6 +81,22 @@ def home() -> Path:
             if hasattr(os, "getuid") and path.stat().st_mode & 0o077 and path.stat().st_uid == os.getuid():
                 path.chmod(0o700)
     return path
+
+
+def state_home() -> Path:
+    """The optional shared identity and conversation store, distinct from this installation's preferences."""
+    value = os.environ.get("FREEAGENT_SHARED_HOME")
+    if not value:
+        return home()
+    root = Path(value)
+    # Never create a second credential store on a typo or resolve it relative to a project directory.
+    if not root.is_absolute() or not root.is_dir():
+        raise ValueError("FREEAGENT_SHARED_HOME must name an existing, absolute profile directory.")
+    if hasattr(os, "getuid"):
+        info = root.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("FREEAGENT_SHARED_HOME must be a private directory owned by this user (0700).")
+    return root
 
 
 def auth_base() -> str:
@@ -171,7 +187,7 @@ class Store:
     """auth.json: {"active": <subject>, "accounts": {<subject>: record}}, plus a stable per-install host ID."""
 
     def __init__(self, root: Path | None = None) -> None:
-        self.root = Path(root) if root else home()
+        self.root = Path(root) if root else state_home()
         self.path = self.root / "auth.json"
 
     def load(self) -> dict[str, Any]:
