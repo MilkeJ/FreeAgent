@@ -16,7 +16,7 @@ import pytest
 from fake_providers import FakeChat
 from fakes import FakeResponses, call, say
 from repl_driver import wait_until
-from freehand import control, server, session
+from freehand import control, export, server, session
 
 
 def node(script):
@@ -192,6 +192,18 @@ def test_empty_chat_replies_keep_working_or_report_a_persistent_error(project, m
         assert len(srv.requests) == 3 and "no final answer" in end["summary"]
         saved = next(e for e in data["history"] if e["type"] == "turn_end")
         assert saved["status"] == "error" and saved["summary"] == end["summary"]
+
+
+def test_newly_trusted_folder_can_warm_without_a_conversation(project):
+    from freehand import snapshots
+    work = project.hub.cwd
+    (work / "draft").write_text("before sending")
+    store = snapshots.store_for(work)
+    assert project.request("/api/trust", {"trusted": False}) == (200, {"ok": True})
+    assert not store.exists()
+    assert project.request("/api/trust", {"trusted": True}) == (200, {"ok": True})
+    wait_until(lambda: (store / "warm-index").is_file(), what="trust to start the first scan")
+    assert not project.hub.controllers
 
 
 def test_a_new_folder_is_asked_about_and_no_credentials_is_said_before_a_turn(tmp_path, client):
@@ -492,6 +504,22 @@ def test_what_a_turn_changed_is_shown_undone_and_rewound(project):
         assert all(i["tokens"] > 0 for i in ctx["items"])
     finally:
         srv.close()
+
+
+def test_rewind_restores_pictures_only_for_the_selected_message(client):
+    session.set_trust(client.hub.cwd, True)
+    sid = client.request("/api/sessions", {})[1]["id"]
+    c = client.hub.controller(sid)
+    for text in ("Missing", "Selected", "Later"):
+        c.agent.items.append(c.agent.provider.user([{"type": "input_text", "text": text}]))
+        export.store_image(c.dir, b"\x89PNG\r\n\x1a\n" + text.encode())
+        c.agent.journal("user", text=text, images=1, ts=1)
+    c.agent.save_transcript()
+    (c.dir / "images" / "0001.png").unlink()
+
+    status, back = client.request(f"/api/sessions/{sid}/rewind", {"n": 1, "what": "conversation"})
+    assert status == 200 and back["text"] == "Selected" and back["pictures"] == ["0002.png"]
+    assert [(e["text"], e["pictures"]) for e in back["history"] if e["type"] == "user"] == [("Missing", [])]
 
 
 def test_a_message_carries_images_and_thinking_comes_back_with_the_history(project, monkeypatch):
@@ -823,6 +851,36 @@ def test_a_reply_branches_into_a_new_chat_that_holds_the_conversation_up_to_it(p
         assert shown == ["One.", "Two.", "Three."]
     finally:
         srv.close()
+
+
+def test_a_branch_does_not_inherit_a_journal_line_caught_mid_write(project):
+    srv = FakeResponses([[say("One.")], [say("Another answer.")]])
+    try:
+        session.save_setting("api_base", srv.url)
+        session.set_trust(project.hub.cwd, True)
+        sid, seen = project.request("/api/sessions", {})[1]["id"], []
+        at = f"/api/sessions/{sid}"
+        project.events(sid, seen)
+        project.request(at + "/message", {"text": "first"})
+        wait_until(lambda: any(e["type"] == "idle" for e in seen), what="the turn")
+        journal = session.sessions_dir() / sid / "log" / "journal.jsonl"
+        with open(journal, "ab") as f:
+            f.write(b'{"ts": 1, "kind": "assistant", "text": "half a record')      # another process mid-write
+        before = journal.read_bytes()
+
+        status, made = project.request(at + "/branch", {"n": 0})
+        assert status == 200 and journal.read_bytes() == before
+        bid = made["id"]
+        project.request(f"/api/sessions/{bid}/message", {"text": "another way"})
+        wait_until(lambda: not project.request(f"/api/sessions/{bid}")[1]["state"]["busy"], what="the branch turn")
+        opened = project.request(f"/api/sessions/{bid}")[1]
+    finally:
+        srv.close()
+    assert [(e["type"], e.get("text")) for e in opened["history"] if e["type"] in ("user", "assistant")] == [
+        ("user", "first"), ("assistant", "One."), ("user", "another way"), ("assistant", "Another answer.")]
+    lines = (session.sessions_dir() / bid / "log" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines]                  # no glued or half-written line
+    assert not any("half a record" in line for line in lines)
 
 
 def test_a_session_is_named_after_its_first_exchange_unless_the_person_named_it(project, monkeypatch):
@@ -1321,6 +1379,23 @@ def test_the_persons_own_command_is_stopped_by_an_interrupt(tmp_path):
     assert time.time() - t0 < 8 and done["output"].endswith("[stopped]") and "never" not in done["output"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows stops the whole job without SIGTERM")
+def test_interrupt_stops_a_child_holding_the_pipe_after_the_shell_exits(tmp_path):
+    hub = server.Hub(tmp_path)
+    c = hub.controller(session.create(tmp_path, interactive=True).name)
+    # The shell exits on TERM but its child keeps stdout open until the whole group is stopped.
+    command = "(trap '' TERM; echo ready > child-ready; sleep 7; echo never) & wait"
+    done = {}
+    worker = threading.Thread(target=lambda: done.update(c.shell(command, share=False)))
+    worker.start()
+    wait_until(lambda: (tmp_path / "child-ready").exists(), what="child ignoring TERM")
+    before = time.monotonic()
+    c.interrupt()
+    worker.join(4)
+    assert not worker.is_alive() and time.monotonic() - before < 5
+    assert done["output"].endswith("[stopped]") and "never" not in done["output"]
+
+
 def test_two_folders_of_one_name_are_told_apart_by_the_folder_above(tmp_path, client):
     a, b = tmp_path / "work" / "proj", tmp_path / "play" / "proj"
     a.mkdir(parents=True), b.mkdir(parents=True)
@@ -1461,6 +1536,7 @@ def test_queued_images_can_be_withdrawn_or_returned_on_stop(project, mode):
         end = next(e for e in seen if e["type"] == "turn_end")
         assert end["not_sent"] == end["give_back"] == ["look"]
         assert end["returned_images"][0]["data"] == data
+        assert not any(e["type"] == "returned" for e in seen)
         assert not (project.hub.controller(sid).dir / "images").exists()
     finally:
         srv.close()
@@ -1529,6 +1605,61 @@ def test_a_failed_turn_returns_followups_it_never_started(project, monkeypatch):
     assert returned["texts"] == ["later"]
     assert base64.b64decode(returned["images"][0]["data"]) == b"image"
     assert not c.queued and not c.deferred
+
+
+@pytest.mark.parametrize("with_image", [False, True])
+def test_failed_turn_does_not_append_an_old_steer_to_the_next_prompt(project, monkeypatch, with_image):
+    from freehand.runtime.agent import ModelError
+
+    srv = FakeResponses([[say("Done.")]])
+    try:
+        session.save_setting("api_base", srv.url)
+        session.set_trust(project.hub.cwd, True)
+        c = project.hub.create(project.hub.cwd)
+        png = b"\x89PNG\r\n\x1a\nqueued"
+
+        def fail_first_call():
+            c.send("pending correction", [("shot.png", png)] if with_image else [])
+            raise ModelError(400, "invalid request")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(c.agent, "call_model", fail_first_call)
+            assert c.send("start") == "started"
+            c.worker.join(10)
+        assert not c.busy and not c.state()["queued_messages"]
+        assert [e["status"] for e in c.buffer if e["type"] == "turn_end"] == ["error"]
+        returned = [e for e in c.buffer if e["type"] == "returned"]
+        assert c.send("new prompt") == "started"
+        c.worker.join(10)
+        assert not c.busy and len(srv.requests) == 1
+        sent = json.dumps(srv.requests[0]["input"])
+        assert "new prompt" in sent and "pending correction" not in sent and "input_image" not in sent
+        assert [e["texts"] for e in returned] == [["pending correction"]]
+        images = [(im["name"], base64.b64decode(im["data"])) for im in returned[0]["images"]]
+        assert images == ([("shot.png", png)] if with_image else [])
+    finally:
+        srv.close()
+
+
+def test_failed_turn_returns_only_waiting_messages_in_composer_order(project, monkeypatch):
+    session.set_trust(project.hub.cwd, True)
+    c = project.hub.create(project.hub.cwd)
+    monkeypatch.setattr(c, "turn", lambda text, images: False)
+    c.busy = True
+    c.send("delivered")
+    c.agent.steered(["delivered"])
+    c.send("withdrawn")
+    c.unqueue("withdrawn")
+    c.agent.queue_message("shared command output")
+    c.send("same", [("first.png", b"\x89PNG\r\n\x1a\nfirst")])
+    c.send("later", mode="queue")
+    c.send("same", [("second.png", b"\x89PNG\r\n\x1a\nsecond")])
+    c.work("start", [])
+    returned = [e for e in c.buffer if e["type"] == "returned"]
+    assert [e["texts"] for e in returned] == [["same", "later", "same"]]
+    images = [(im["name"], base64.b64decode(im["data"])) for im in returned[0]["images"]]
+    assert images == [("first.png", b"\x89PNG\r\n\x1a\nfirst"), ("second.png", b"\x89PNG\r\n\x1a\nsecond")]
+    assert c.agent.take_pending() == [("shared command output", [])]
 
 
 def test_queue_state_ids_attachment_recovery_and_exact_withdrawal(project):
