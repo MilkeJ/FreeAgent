@@ -72,7 +72,10 @@ def test_handoff_only_after_final_answer_and_post_turn(host, monkeypatch):
     send("start")
     app.worker.join(5)
     assert not app.busy
-    assert events == ["first request", "pre_bash", "post_bash", "final answer", "post_turn", "second turn", "post_turn"]
+    # This utility can be installed independently or alongside the optional pre_turn hook.
+    start = ["pre_turn"] if "pre_turn" in hooks.EVENTS else []
+    assert events == [*start, "first request", "pre_bash", "post_bash", "final answer", "post_turn",
+                      *start, "second turn", "post_turn"]
     assert "next objective" not in str(srv.requests[1]["input"])
     history = srv.requests[2]["input"]
     assert "Finished phase one" in str(history[:-1])
