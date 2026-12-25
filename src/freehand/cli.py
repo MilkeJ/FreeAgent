@@ -1102,8 +1102,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     row(prob is None, "credentials",
         "configured" if prob is None else "not configured — run `freehand login` or set an API key")
     home = auth.home()
-    for fname in ("auth.json", "web.json"):
-        fp = home / fname
+    state = auth.state_home()
+    for fp in (state / "auth.json", home / "web.json"):
+        fname = fp.name
         if fp.exists() and sys.platform != "win32":   # Unix mode bits do not describe Windows access lists.
             mode = stat.S_IMODE(fp.stat().st_mode)
             safe = (mode & 0o077) == 0
@@ -1117,7 +1118,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             else shutil.which("wl-paste") or shutil.which("xclip") or "none")
     row(True, "tools", f"editor={editor}, clipboard={clip}, node={'yes' if shutil.which('node') else 'no'}")
     # 5. Disk usage under ~/.freehand
-    sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash", "web.log")}
+    sizes = {name: _dir_bytes(state / name) for name in ("sessions", "trace", "snapshots", "trash")}
+    sizes["web.log"] = _dir_bytes(home / "web.log")
     total = sum(sizes.values())
     parts = ", ".join(f"{k} {_fmt_bytes(v)}" for k, v in sizes.items() if v)
     detail = f"{_fmt_bytes(total)} ({parts})" if parts else "0 B (empty)"
@@ -1129,6 +1131,9 @@ def cmd_gc(args: argparse.Namespace) -> int:
     """Reclaim disk space under ~/.freehand (old trash, orphan traces, stale snapshots, rotated logs, old outputs)."""
     from freehand import session
     home = auth.home()
+    if auth.state_home() != home:
+        print("Run gc from the original profile to clean shared sessions and snapshots.", file=sys.stderr)
+        return 2
     cutoff = time.time() - max(0.0, float(args.days)) * 86400.0
     dry = bool(args.dry_run)
     freed = 0

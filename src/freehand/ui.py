@@ -3171,7 +3171,7 @@ class Interactive:
                         session.set_title(found[at]["path"], title)
                 elif at is not None and what == "delete":
                     title = tui.fit(str(found[at].get("title") or found[at]["path"].name), 50)
-                    trash = short_path(auth.home() / "trash")
+                    trash = short_path(auth.state_home() / "trash")
                     sure = self.select(f"Delete “{title}”?", [("No, keep it", ""), (
                         "Yes, delete it", f"moved to {trash}, from where it can come back")], filterable=False)
                     if sure == 1:

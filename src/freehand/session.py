@@ -144,7 +144,7 @@ MODELS_TTL_S = 24 * 3600
 
 
 def sessions_dir() -> Path:
-    return auth.home() / "sessions"
+    return auth.state_home() / "sessions"
 
 
 class SettingsError(ValueError):
@@ -744,7 +744,7 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
     if cwd is None:
         project = False
         # Outside the session: trashing its conversation must not remove files a branch still works on.
-        cwd = (auth.home() / "workspaces" / sid).resolve()
+        cwd = (auth.state_home() / "workspaces" / sid).resolve()
         cwd.mkdir(parents=True)
     prompt = PROMPT.read_text(encoding="utf-8")
     prompt += DISPLAY_NOTE if web else ""
@@ -937,7 +937,7 @@ def _file_lock(d: Path, name: str, *, shared: bool = False) -> Iterator[None]:
         lock = session_lock_path(d)
         if name == "checkpoint.lock":
             lock = lock.with_suffix(".checkpoint.lock")
-        lock = safepath.check_within(auth.home(), lock)
+        lock = safepath.check_within(auth.state_home(), lock)
         if osutil.is_link(lock):
             raise safepath.OutsideRoot(f"{lock} is a link")
     lock.parent.mkdir(exist_ok=True)
@@ -967,7 +967,7 @@ def locked(d: Path) -> Iterator[None]:
 
 def session_lock_path(d: Path) -> Path:
     """The file a turn in session *d* holds locked while it runs (see osutil.session_lock_path)."""
-    return osutil.session_lock_path(d, auth.home())
+    return osutil.session_lock_path(d, auth.state_home())
 
 
 def trash(d: Path) -> Path:
@@ -979,7 +979,7 @@ def trash(d: Path) -> Path:
 
 def _move_to_trash(d: Path) -> Path:
     import shutil
-    target = auth.home() / "trash" / d.name
+    target = auth.state_home() / "trash" / d.name
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         target = target.with_name(f"{d.name}-{int(time.time())}")

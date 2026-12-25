@@ -1791,7 +1791,7 @@ class Agent:
             yield
             return
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        path = _osutil.session_lock_path(self.h, _auth.home())
+        path = _osutil.session_lock_path(self.h, _auth.state_home())
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a+") as f:
             try:

@@ -15,6 +15,21 @@ that uses only its own personal skills. Trusted project skills are still availab
 | `models.json` | cached model list and context windows |
 | `history` | what you typed, for the up arrow |
 
+## Sharing sessions between compatible builds
+
+A FreeAgent launcher can set `FREEHAND_HOME` to a private profile and `FREEAGENT_SHARED_HOME` to the absolute
+path of an existing FreeHand profile. Without the second variable, the original single-profile behavior applies.
+On Linux and macOS the shared directory must belong to the current user and have private permissions (0700).
+Set these variables for the launcher only, not for the whole shell.
+
+- The private profile keeps its own settings, trust decisions, user instructions, skills, slash commands, MCP
+  registrations, hooks, model cache, input history and web service. Project-local instructions still depend on trust.
+- The builds share the sign-in store and refresh lock, sessions (including each session's config), traces,
+  checkpoints, no-project workspaces and trash. This is live, writable state, not a copy or a sandbox.
+  Logging out, deleting, rewinding or changing a shared session affects both. Use the original profile for `gc`.
+- Close a session in one client before resuming it in the other. Use `--fork` if testing should leave the original
+  conversation alone. Forks share the actual project files. Disable sharing before incompatible format changes.
+
 ## `config.json`
 
 One JSON object. Every key is optional. Slash commands write some of them (`/model`, `/effort`, `/theme`,
