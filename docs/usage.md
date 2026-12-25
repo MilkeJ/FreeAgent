@@ -90,6 +90,7 @@ sharing.
 
 | Command | What it does |
 |---|---|
+| `/continuation` | [Agent follow-ups](config.md#model-directed-continuation) for this session: `on` or `off` |
 | `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` also takes a name it does not list |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
 | `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freehand/trash`) |

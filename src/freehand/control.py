@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from freehand import attachments, export, hooks, inputs, questions, session, ui
+from freehand.continuation import Continuation
 from freehand.deferred import DeferredTurn
 from freehand.runtime import imagefiles, osutil
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
@@ -185,7 +186,8 @@ class HistoryIndex:
         if sent_only:
             # The composer needs full messages, including queued ones, but not the work between them.
             inputs = (ev for ev in records if ev.get("kind") in ("user", "rewind"))
-            sent = [e["text"] for e in export.timeline(d, inputs, first) if e["kind"] == "user"]
+            sent = [e["text"] for e in export.timeline(d, inputs, first)
+                    if e["kind"] == "user" and not e.get("continuation")]
             return {"sent": sent, "older": older}
         return {"history": history(d, records, first, start.images), "previews": previews, "older": older}
 
@@ -201,6 +203,8 @@ def history(d: Path, records: list[dict[str, Any]] | None = None, first: int = 0
         if k == "user":
             entry = {"type": "user", "text": e["text"], "queued": bool(e.get("queued")), "images": e.get("images", 0),
                      "at": e.get("ts"), "pictures": [p.name for p in e["pictures"]]}
+            if e.get("continuation"):
+                entry["continuation"] = True
             if not e.get("queued"):
                 entry["n"] = asked               # which of the person's messages this is: what a rewind names
                 asked += 1
@@ -228,7 +232,7 @@ def history(d: Path, records: list[dict[str, Any]] | None = None, first: int = 0
             out.append({"type": "turn_end", "status": e["status"], "summary": e["summary"], "at": e.get("ts")})
         elif k == "changes":
             out.append({"type": "changes", "files": e["files"], "commit": e.get("commit"), "to": e.get("to")})
-        elif k in ("bash", "apply_patch", "view_image", "request_user_input"):
+        elif k in ("bash", "apply_patch", "view_image", "request_user_input", "queue_continuation"):
             r = e.get("result") or {}
             args = e["args"] if "_truncated" not in e["args"] else {"command": e["args"]["_truncated"]}
             entry = {"type": "tool", "name": k, "args": args, "done": bool(r), "ok": True, "status": "",
@@ -239,6 +243,8 @@ def history(d: Path, records: list[dict[str, Any]] | None = None, first: int = 0
                 entry.update(output=clip(export.bash_output(e).rstrip("\n")), ok=ok,
                              status=(f"killed after {took}" if r.get("killed") else took if ok
                                      else f"exit {r.get('exit_code')} · {took}"))
+            elif k == "queue_continuation" and r:
+                entry.update(status="Continuation", output=r["result"])
             elif k == "request_user_input" and r:
                 entry["status"], entry["output"] = questions.receipt(r["result"])
             elif not r:
@@ -306,6 +312,8 @@ class Controller:
         self.agent.steerable = True                # someone types here: a message can steer a running response
         hooks.attach(self.agent, session_dir, cwd)
         resumed = bool(self.agent.start())
+        if user_input:  # Web and desktop, not an ACP client that owns the prompt lifecycle.
+            self.agent.continuation = Continuation(self.dir, self.agent.cfg, self.after_turn, self.lock)
         self.fresh = not resumed or not self.agent.items
         self.snaps = Snapshots(session_dir, Path(self.agent.cfg.get("workdir") or cwd))
         self.listeners: list[Callable[[dict[str, Any]], Any]] = []
@@ -464,6 +472,7 @@ class Controller:
                 "commands": m.get("bash_calls", 0), "items": len(self.agent.items),
                 "undo_off": self.snaps.disabled, "queued": queued,
                 "questions": self.questions.snapshot(),
+                "continuation": self.agent.continuation.state() if self.agent.continuation is not None else None,
                 "queued_messages": waiting, "pending": dict(self.pending)}
 
     def queue_changed(self) -> None:
@@ -613,6 +622,8 @@ class Controller:
             output, ok, status = str(data["result"]), True, ""
             if data["name"] == "bash":
                 output, ok, status = ui.bash_parts(output)
+            elif data["name"] == "queue_continuation":
+                status = "Continuation"
             elif data["name"] == "request_user_input":
                 status, output = questions.receipt(output)
                 ok = bool(status)
@@ -793,7 +804,8 @@ class Controller:
                         if message is not None:
                             images = []
                             self.asked_at = time.time()
-                            self.emit({"type": "user", "text": message, "images": 0, "n": self.asked_count()})
+                            self.emit({"type": "user", "text": message, "images": 0, "n": self.asked_count(),
+                                       "continuation": True})
                             continue
                     self.after_turn.clear()
                     leftovers = self.agent.take_pending(limit=1)
@@ -1301,7 +1313,8 @@ class Controller:
                                    "cannot be cut after this reply.")
             items = items[:cut]
         d = session.create(self.cwd, interactive=True, project=session.project_path(session.info(self.dir)) is not None)
-        for name in ("config.json", "prompt.md", "snapshots.json"):
+        session.copy_session_config(self.dir, d)
+        for name in ("prompt.md", "snapshots.json"):
             if (self.dir / name).exists():
                 shutil.copy2(self.dir / name, d / name)
         for name in ("images", imagefiles.DIRECTORY, "snapshots.git"):
@@ -1384,6 +1397,13 @@ class Controller:
         *connection* moves this conversation there; the default for new conversations stays what it was."""
         if key != "model" or connection == (self.agent.cfg.get("connection_id") or "current"):
             connection = None
+        if key == "continuation" and self.agent.continuation is not None:
+            try:
+                self.agent.continuation.set_enabled(value)
+            except (OSError, ValueError) as exc:
+                raise ControlError(str(exc)) from None
+            self.queue_changed()
+            return
         if key == "reasoning_effort":
             model = self.pending.get("model") or self.agent.cfg.get("model")
             offered = session.model_efforts(self.agent.cfg, model)

@@ -720,6 +720,10 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
         config.update(max_turns=None, reasoning_summary="auto")   # no turn cap: the person can interrupt any time
         # Someone is watching: tell them what is happening unless they said no. Headless runs keep the runtime's off.
         config.setdefault("progress_updates", True)
+        # A user profile can set timing and limits but cannot opt every conversation in.
+        opts = settings.get("continuation")
+        if isinstance(opts, dict):
+            config["continuation"] = {k: opts[k] for k in ("delay_s", "max_consecutive_turns") if k in opts}
     config["gateway"] = gw
     config["connection_id"] = settings.get("active_connection") or "current"
     config["model_defaults"] = {k: (overrides or {}).get(k, config.get(k)) for k in
@@ -858,6 +862,24 @@ def find(prefix: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def copy_session_config(source: Path, target: Path) -> None:
+    """Copy settings to a conversation branch, without transferring consent to run additional turns."""
+    import shutil
+
+    path = source / "config.json"
+    if not path.is_file():
+        return
+    try:
+        cfg = json.loads(osutil.read_text(path))
+    except ValueError:
+        cfg = None
+    if isinstance(cfg, dict) and isinstance(cfg.get("continuation"), dict) and "enabled" in cfg["continuation"]:
+        cfg["continuation"].pop("enabled")
+        _atomic_write_json(target / "config.json", cfg)
+    else:
+        shutil.copy2(path, target / "config.json")
+
+
 def copy_journal(src: Path, new: Path) -> None:
     """*src*'s journal into *new*, whole lines only and written in one step: another process may be appending to
     it, and a trailing line caught mid-write would otherwise join the next record written here onto itself."""
@@ -889,7 +911,8 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     src = info(d)
     new = create(Path(src.get("cwd") or Path.cwd()), interactive=bool(src.get("interactive", True)),
                  project=project_path(src) is not None)
-    for name in ("config.json", "prompt.md", "snapshots.json"):
+    copy_session_config(d, new)
+    for name in ("prompt.md", "snapshots.json"):
         if (d / name).exists():
             shutil.copy2(d / name, new / name)
     for name in ("images", imagefiles.DIRECTORY, "snapshots.git"):
@@ -1076,7 +1099,8 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
             open_console = False
         if kind == "user" and not ev.get("context_only"):
             text = export.user_text(str(ev.get("text", "")))
-            out += ["## You" + (" (queued while the model worked)" if ev.get("queued") else ""), "", text, ""]
+            label = "## Agent continuation" if ev.get("continuation") else "## You"
+            out += [label + (" (queued while the model worked)" if ev.get("queued") else ""), "", text, ""]
         elif kind == "user":
             out += ["## You (shared)", "", f"{fence}text", str(ev.get("text", "")), fence, ""]
         elif kind == "assistant" and ev.get("text"):
