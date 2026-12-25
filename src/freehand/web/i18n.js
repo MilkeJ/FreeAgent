@@ -16,7 +16,7 @@
     ["This running service cannot queue a separate turn. Your message has not been sent. "
       + "Wait for running tasks to finish, then restart the local service; reloading the window is not enough."]:
       "当前本地服务不支持排队到下一轮，消息尚未发送。请等待正在运行的任务结束后重启本地服务；仅刷新窗口不够。",
-    "Confirm Undo": "确认回退", "Confirm": "确认", "Revert file changes": "同时回退文件改动",
+    "Confirm undo": "确认回退", "Confirm": "确认", "Revert file changes": "同时回退文件改动",
     "The conversation will go back to before this message.": "对话将回退到这条消息发送之前。",
     "No file changes to revert.": "没有需要回退的文件改动。",
     "No saved file checkpoint for this message.": "这条消息没有保存文件检查点，仅回退对话。",
@@ -77,6 +77,8 @@
     "Delete permanently…": "永久删除…", "Trash is empty.": "废纸篓为空。", "No managed workspaces yet.": "暂无托管工作空间。",
     "This month": "本月", "Last 7 days": "最近 7 天", "All time": "全部时间", "Protocol": "协议",
     "Default model": "默认模型", "Custom API endpoint": "自定义 API 地址", "API key environment variable": "API 密钥变量名",
+    "Persistent": "持续推理",
+    "Persistent can run for up to 24 hours and may cost more.": "持续推理最长可运行 24 小时，费用可能更高。",
     "Reasoning effort": "推理强度", "Shell timeout (seconds)": "终端命令超时（秒）",
     "Retry wait cap (seconds, optional)": "累计重试等待上限（秒，可选）", "Save defaults": "保存默认配置",
     "HTTP request retries": "HTTP 请求重试次数", "Stream reconnect retries": "流中断重试次数",
@@ -128,7 +130,19 @@
     "One loop, one bash tool, and a transcript the model edits itself.": "一个循环，一个 bash 工具，一份模型自己编辑的记录。",
     "Work in": "工作于",
     "Keys and commands": "快捷键与命令",
-    "Revert this file…": "还原此文件…",
+    "Revert this file…": "还原此文件…", "Revert entire file": "还原整个文件", "Put them back": "找回改动",
+    "The model will be notified with your next message.": "你发送下一条消息时，模型会得知这次操作。",
+    "The checkpoint changed. Review the latest changes and try again.": "检查点已更新，请查看最新改动后重试。",
+    "The files could not be restored: The selected files changed. Review the latest changes and try again.":
+      "无法还原：所选文件已更改，请查看最新改动后重试。",
+    "This file recovery is no longer available.": "这次文件恢复已失效。",
+    "Delete file": "删除文件", "Restore file": "恢复文件", "Undo restore": "撤销恢复",
+    "This file was added after your last message. Deleting it removes all manual edits too.":
+      "此文件是在你发送上一条消息后新增的。删除文件也会丢弃你手动做的所有修改。",
+    "This restores the file as it was before your last message.": "文件将恢复到你发送上一条消息之前的状态。",
+    ["This replaces the entire file with the version from before your last message. "
+      + "Any later manual edits will be lost."]:
+      "整个文件将还原到你发送上一条消息之前的状态，之后的手动修改也会丢失。",
     "The diff is long; only its beginning is shown.": "差异较长，仅显示开头部分。",
     "Copy the file's path": "复制文件路径",
     "Use": "使用",
@@ -210,11 +224,14 @@
     "Back to latest ↓": "回到最新 ↓",
     "What should the model do?": "希望模型做些什么？",
     "Message to the model": "发给模型的消息",
-    "Model and reasoning effort": "模型与推理强度",
+    "Model and reasoning effort": "模型与推理强度", "(next turn)": "（下一轮）",
     "Attach images or files": "附加图片或文件",
     "Session menu": "会话菜单",
     "Rename (Enter or F2)": "重命名（Enter 或 F2）",
     "Find in this conversation": "在此会话中查找",
+    "Search scope: Conversation": "搜索范围：对话",
+    "Search scope: Include agent work": "搜索范围：包含执行过程",
+    "Include agent work": "包含执行过程", "Search agent work →": "搜索执行过程 →",
     "Appearance & keys": "外观与快捷键",
     "Connections": "连接与参数",
     "Usage": "用量",
@@ -249,6 +266,7 @@
   };
   // strings with a number or a name in them
   const patterns = [
+    [/^(\d+) of (\d+)$/, "$1 / $2"],
     [new RegExp("^(?:The files could not be restored: )?Cannot restore files: nested Git repository at "
       + "([\\s\\S]+)\\. The checkpoint does not contain its files or history\\. "
       + "No files were changed; checkpoints were kept\\. "
@@ -401,6 +419,11 @@
   });
   patterns.push(
     [/^(\d+) files? restored$/, "已恢复 $1 个文件"], [/^Reverted (\d+) files?$/, "已还原 $1 个文件"],
+    [/^Delete “(.+)”\?$/, "删除“$1”？"], [/^Restore “(.+)”\?$/, "恢复“$1”？"], [/^Revert “(.+)”\?$/, "还原“$1”？"],
+    [/^Reverted “(.+)”$/, "已还原“$1”"], [/^Deleted “(.+)”$/, "已删除“$1”"], [/^Restored “(.+)”$/, "已恢复“$1”"],
+    [/^(\d+) files? put back$/, "已找回 $1 个文件的改动"],
+    [/^The files could not be restored: Cannot restore (.+): a folder is in the way\. No files were changed\.$/,
+      "无法还原“$1”：此路径已有文件夹。未改动任何文件。"],
     [/^Model: (.+), for this new session$/, "模型：$1，用于这个新会话"],
     [/^Model: (.+), from your next message$/, "模型：$1，从下一条消息起生效"],
     [/^“(.+)” is done$/, "“$1”已完成"],
@@ -467,6 +490,7 @@
       "来自 MCP 服务器的工具。模型通过 bash 中的 freehand mcp 使用它们。",
     "Instructions you keep for particular kinds of task, read by the model when one matches.":
       "为特定任务准备的说明，任务匹配时模型会读取。",
+    "Shared personal skills (read-only)": "共享的个人技能（只读）",
     "What your conversations cost, estimated from the tokens they used.": "根据用量估算的会话花费。",
     "Folders Freehand made so a conversation could work apart from your checkout.":
       "Freehand 为会话单独创建的工作目录，与你的检出互不干扰。",
@@ -555,6 +579,8 @@
   function update() {
     scheduled = false;
     for (const root of document.querySelectorAll(roots)) {
+      // A closed drawer keeps its previews mounted. Opening it updates the header and schedules another pass.
+      if (root.id === "drawer" && root.hidden) continue;
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
