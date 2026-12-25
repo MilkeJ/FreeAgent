@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from freehand import attachments, export, hooks, inputs, questions, session, ui
+from freehand.deferred import DeferredTurn
 from freehand.runtime import imagefiles, osutil
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
@@ -305,6 +306,7 @@ class Controller:
         self.history_index = HistoryIndex()
         self.lock = threading.RLock()
         self.agent = Agent(session_dir)
+        self.after_turn = DeferredTurn(self.lock)
         self.questions = questions.Questions(self.lock, self.questions_changed, self.send)
         if user_input:
             self.agent.user_input = self.questions
@@ -464,6 +466,9 @@ class Controller:
                 "undo_off": self.snaps.disabled, "queued": queued,
                 "questions": self.questions.snapshot(),
                 "queued_messages": waiting, "pending": dict(self.pending)}
+
+    def queue_changed(self) -> None:
+        self.emit({"type": "queue_changed", "state": self.state()})
 
     def questions_changed(self) -> None:
         self.emit({"type": "questions_changed", "state": self.state()})
@@ -692,13 +697,14 @@ class Controller:
                 parts = [image_part(data) for _, data in images or []]
                 attachments = [{"name": name, "picture": export.store_image(self.dir / ".state" / "queue", data).name}
                                for name, data in images or []]
+                self.after_turn.clear()
                 self.queued.append(text)
                 self.waiting.append({"id": uuid.uuid4().hex, "text": text, "mode": mode, "images": attachments})
                 if mode == "queue":
                     self.deferred.append((text, list(images or [])))
                 else:
                     self.agent.queue_message(text, [p for p in parts if p])
-                self.emit({"type": "queue_changed", "state": self.state()})
+                self.queue_changed()
                 return "queued"
             if self.locked_elsewhere():
                 self.elsewhere = True
@@ -781,6 +787,16 @@ class Controller:
                 if not self.turn(message, images):
                     break
                 with self.lock:
+                    if self.stopping or self.closed:
+                        break
+                    if not self.queued:
+                        message = self.after_turn.take(self.queue_changed)
+                        if message is not None:
+                            images = []
+                            self.asked_at = time.time()
+                            self.emit({"type": "user", "text": message, "images": 0, "n": self.asked_count()})
+                            continue
+                    self.after_turn.clear()
                     leftovers = self.agent.take_pending(limit=1)
                     message, parts = leftovers[0] if leftovers else (None, [])
                     mode = "steer"
@@ -806,6 +822,7 @@ class Controller:
                     self._finish_work()
 
     def _finish_work(self) -> None:
+        self.after_turn.clear()
         if self.tail:
             self.tail.set()
         if self.stopping:
@@ -1000,6 +1017,7 @@ class Controller:
                 return
             first = not self.stopping
             self.stopping = True
+            self.after_turn.clear()
             self.questions.clear()
         if first:
             self.emit({"type": "stopping"})
@@ -1048,6 +1066,7 @@ class Controller:
             shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"
             with self.lock:
                 if self.busy:
+                    self.after_turn.clear()
                     self.agent.queue_message(shared)
                 else:
                     try:
