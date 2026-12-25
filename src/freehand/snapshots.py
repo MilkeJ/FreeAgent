@@ -75,8 +75,8 @@ class SnapshotBlocked(SnapshotError):
 def store_for(workdir: Path) -> Path:
     """The folder's snapshot repository, shared by every session that works in it."""
     try:
-        from freehand.runtime.auth import home
-        root = home()
+        from freehand.runtime.auth import state_home
+        root = state_home()
     except ImportError:                              # pragma: no cover  (the runtime copied without its package)
         root = Path.home() / ".freehand"
     key = hashlib.sha256(str(workdir.resolve()).encode("utf-8")).hexdigest()[:16]
