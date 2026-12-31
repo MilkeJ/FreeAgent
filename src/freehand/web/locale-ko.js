@@ -1706,4 +1706,10 @@ export default {
   "Remove worktree?": "작업 트리를 삭제할까요?",
   "Remove skill?": "스킬을 삭제할까요?",
   "restored": "복원됨",
+  "Use /continuation [on|off]": "사용법: /continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "이 세션에서 모델이 자동으로 계속 진행 (on/off)",
+  "Continuing in $1s · Esc cancels": "$1초 후 계속 · Esc로 취소",
+  "Continuation: off (this session)": "자동 계속: 꺼짐 (이 세션)",
+  "Continuation: on · $1s delay · limit $2 (this session)": "자동 계속: 켜짐 · $1초 대기 · 한도 $2 (이 세션)",
+  "unlimited": "무제한",
 };

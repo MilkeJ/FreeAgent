@@ -3698,7 +3698,8 @@ function hint() {
   const stopping = busy && view.state && view.state.stopping;
   const deadline = busy && view.state?.continuation?.deadline;
   const left = stopping ? "Stopping…"
-    : deadline ? `Continuing in ${Math.max(0, Math.ceil(deadline - Date.now() / 1000))}s · Esc cancels`
+    : deadline ? freehandI18n.tr("Continuing in $1s · Esc cancels",
+                                 Math.max(0, Math.ceil(deadline - Date.now() / 1000)))
     : busy ? (view.state && view.state.steer ? `Enter steers · ${MOD}Enter queues · Esc stops`
       : `Enter sends for the next step · ${MOD}Enter queues · Esc stops`)
     : view.state && view.state.elsewhere ? "Working in another Freehand window or terminal: followed here as it goes"
@@ -5986,8 +5987,10 @@ async function continuationCommand(arg = "") {
       if (view.state?.continuation === previous) setState({ ...view.state, continuation: state.continuation });
     }
     const c = view.state?.continuation;
-    const status = c?.enabled ? `on · ${c.delay_s}s delay · limit ${c.max_consecutive_turns || "unlimited"}` : "off";
-    toast(`Continuation: ${status} (this session)`);
+    const { tr } = freehandI18n;
+    toast(c?.enabled ? tr("Continuation: on · $1s delay · limit $2 (this session)",
+                           c.delay_s, c.max_consecutive_turns || tr("unlimited"))
+      : tr("Continuation: off (this session)"));
   } catch (err) { notice(err.message); }
 }
 

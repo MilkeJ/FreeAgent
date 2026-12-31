@@ -1891,4 +1891,11 @@ export default {
   "Remove worktree?": "Usunąć drzewo robocze?",
   "Remove skill?": "Usunąć umiejętność?",
   "restored": "Przywrócono",
+  "Use /continuation [on|off]": "Użyj /continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "pozwól modelowi kontynuować w tej sesji (on/off)",
+  "Continuing in $1s · Esc cancels": "Kontynuacja za $1 s · Esc anuluje",
+  "Continuation: off (this session)": "Automatyczna kontynuacja: wyłączona (ta sesja)",
+  "Continuation: on · $1s delay · limit $2 (this session)":
+    "Automatyczna kontynuacja: włączona · opóźnienie $1 s · limit: $2 (ta sesja)",
+  "unlimited": "bez ograniczeń",
 };

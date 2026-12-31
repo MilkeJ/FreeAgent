@@ -34,6 +34,11 @@ def test_continuation_command_and_countdown(tmp_path, chrome_page):
         page.wait_for("$('log').innerText.includes('First finished')")
         page.eval("releaseSetting(); new Promise(resolve => setTimeout(resolve, 0))")
         assert page.eval("$('hint').textContent.includes('Continuing in') && !!view.state.continuation.deadline")
+        page.eval("freehandLanguage('de')")
+        page.wait_for("$('hint').textContent.includes('Weiter in') && $('hint').textContent.includes('Esc')")
+        assert 'First finished' in page.eval("$('log').innerText")
+        page.eval("freehandLanguage('en')")
+        page.wait_for("$('hint').textContent.includes('Continuing in')")
         assert len(srv.requests) == 2
         send("/continuation off")
         page.wait_for("!view.state.busy && !view.state.continuation.enabled")

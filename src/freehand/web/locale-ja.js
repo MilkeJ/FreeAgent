@@ -1702,4 +1702,10 @@ export default {
   "Remove worktree?": "ワークツリーを削除しますか？",
   "Remove skill?": "スキルを削除しますか？",
   "restored": "復元しました",
+  "Use /continuation [on|off]": "使い方：/continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "このセッションでモデルが自動的に続行 (on/off)",
+  "Continuing in $1s · Esc cancels": "$1 秒後に続行 · Esc でキャンセル",
+  "Continuation: off (this session)": "自動続行：オフ（このセッション）",
+  "Continuation: on · $1s delay · limit $2 (this session)": "自動続行：オン · 待機 $1 秒 · 上限 $2（このセッション）",
+  "unlimited": "無制限",
 };

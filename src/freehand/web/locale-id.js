@@ -1891,4 +1891,11 @@ export default {
   "Remove worktree?": "Hapus pohon kerja?",
   "Remove skill?": "Hapus keterampilan?",
   "restored": "Dipulihkan",
+  "Use /continuation [on|off]": "Gunakan /continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "izinkan model melanjutkan sendiri dalam sesi ini (on/off)",
+  "Continuing in $1s · Esc cancels": "Lanjut dalam $1 dtk · Esc untuk membatalkan",
+  "Continuation: off (this session)": "Lanjutan otomatis: nonaktif (sesi ini)",
+  "Continuation: on · $1s delay · limit $2 (this session)":
+    "Lanjutan otomatis: aktif · jeda $1 dtk · batas $2 (sesi ini)",
+  "unlimited": "tanpa batas",
 };

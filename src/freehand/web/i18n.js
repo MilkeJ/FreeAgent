@@ -1627,6 +1627,12 @@
     "Remove worktree?": "移除工作树？",
     "Remove skill?": "移除技能？",
     "restored": "已恢复",
+    "Use /continuation [on|off]": "用法：/continuation [on|off]",
+    "model-directed continuation for this session (on/off)": "让模型在本会话中自动继续 (on/off)",
+    "Continuing in $1s · Esc cancels": "$1 秒后继续 · Esc 取消",
+    "Continuation: off (this session)": "自动继续：关闭（本会话）",
+    "Continuation: on · $1s delay · limit $2 (this session)": "自动继续：开启 · 延迟 $1 秒 · 上限 $2（本会话）",
+    "unlimited": "不限",
   };
 
   // Match preformatted UI labels only. New dynamic labels should use tr(key, ...values) directly.
