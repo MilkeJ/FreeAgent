@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from freehand import safepath, snapshots
-from freehand.runtime import osutil
+from freehand.runtime import auth, osutil
 
 DAY = 86400
 PIN = "refs/freehand/"
@@ -132,6 +132,9 @@ def maintain(repo: Path, *, dry: bool = False, remove: Callable[[Path, str], Non
 
 def schedule(repo: Path) -> None:
     """At most one sweep a day. Skip a busy folder instead of queuing behind its next turn."""
+    # As for `gc`, let the profile that owns the shared store run repository-wide cleanup.
+    if auth.state_home() != auth.home():
+        return
     root = repo.parent
     marker = root / ".last-maintenance"
     try:

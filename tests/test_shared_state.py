@@ -62,3 +62,19 @@ def test_shared_home_fails_closed_on_a_missing_relative_or_public_location(tmp_p
         monkeypatch.setenv("FREEAGENT_SHARED_HOME", str(public))
         with pytest.raises(ValueError):
             session.sessions_dir()
+
+
+def test_only_original_profile_schedules_snapshot_maintenance(tmp_path, monkeypatch, isolated_home):
+    from freehand import snapshot_gc
+
+    repo = auth.home() / "snapshots" / "example"
+    repo.mkdir(parents=True)
+    marker = repo.parent / ".last-maintenance"
+    monkeypatch.setenv("FREEHAND_HOME", str(tmp_path / "diagnostic"))
+    monkeypatch.setenv("FREEAGENT_SHARED_HOME", str(isolated_home))
+    snapshot_gc.schedule(repo)
+    assert not marker.exists()
+    monkeypatch.delenv("FREEAGENT_SHARED_HOME")
+    monkeypatch.setenv("FREEHAND_HOME", str(isolated_home))
+    snapshot_gc.schedule(repo)
+    assert marker.is_file()
