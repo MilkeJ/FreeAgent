@@ -28,7 +28,9 @@ def finish(app):
     assert not app.busy and not app.worker.is_alive()
 
 
-def test_off_by_default_persists_only_in_this_session(tmp_path):
+@pytest.mark.parametrize("questions", [True, False])
+def test_off_by_default_persists_only_in_this_session(tmp_path, questions):
+    session.save_setting("request_user_input", questions)
     session.save_setting("continuation", {"delay_s": 0.25, "max_consecutive_turns": 2, "enabled": True})
     original = session.read_settings()
     d = session.create(tmp_path, interactive=True)
@@ -37,7 +39,8 @@ def test_off_by_default_persists_only_in_this_session(tmp_path):
     assert TOOL not in names({"tools": app.agent.tools})
     app.handle("/continuation")
     app.handle("/continuation on")
-    assert TOOL in names({"tools": app.agent.tools})
+    advertised = names({"tools": app.agent.tools})
+    assert TOOL in advertised and ("request_user_input" in advertised) == questions
     assert app.agent.prompt == prompt and TOOL not in prompt
     assert session.read_settings() == original and app.turns_started == 0
     resumed = terminal(d, tmp_path)
