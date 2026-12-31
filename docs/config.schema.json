@@ -83,6 +83,20 @@
       "description": "Let the model ask structured questions in the terminal, browser and desktop app.",
       "type": "boolean", "default": true
     },
+    "continuation": {
+      "description": "Timing and limits for new sessions. Enable separately with /continuation on in each chat.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "max_consecutive_turns": {
+          "description": "Number of automatic follow-ups per chain. Zero means unlimited.",
+          "type": "integer", "minimum": 0, "default": 0
+        },
+        "delay_s": {
+          "description": "Seconds to wait after the final answer before starting a queued continuation.",
+          "type": "number", "minimum": 0, "default": 3
+        }
+      }
+    },
     "next_question": {
       "description": "Suggest a follow-up question in web and desktop with an extra model call.",
       "type": "boolean", "default": false
