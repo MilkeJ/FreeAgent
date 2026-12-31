@@ -1889,4 +1889,11 @@ export default {
   "Remove worktree?": "Видалити робоче дерево?",
   "Remove skill?": "Видалити навичку?",
   "restored": "Відновлено",
+  "Use /continuation [on|off]": "Використовуйте /continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "дозволити моделі продовжувати в цьому сеансі (on/off)",
+  "Continuing in $1s · Esc cancels": "Продовження через $1 с · Esc для скасування",
+  "Continuation: off (this session)": "Автопродовження: вимкнено (цей сеанс)",
+  "Continuation: on · $1s delay · limit $2 (this session)":
+    "Автопродовження: увімкнено · затримка $1 с · ліміт $2 (цей сеанс)",
+  "unlimited": "без обмежень",
 };

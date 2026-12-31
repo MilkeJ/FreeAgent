@@ -1870,4 +1870,11 @@ export default {
   "Remove worktree?": "Xóa cây làm việc?",
   "Remove skill?": "Xóa kỹ năng?",
   "restored": "Đã khôi phục",
+  "Use /continuation [on|off]": "Dùng /continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "cho phép mô hình tự tiếp tục trong phiên này (on/off)",
+  "Continuing in $1s · Esc cancels": "Tiếp tục sau $1 giây · Esc để hủy",
+  "Continuation: off (this session)": "Tự động tiếp tục: tắt (phiên này)",
+  "Continuation: on · $1s delay · limit $2 (this session)":
+    "Tự động tiếp tục: bật · chờ $1 giây · giới hạn $2 (phiên này)",
+  "unlimited": "không giới hạn",
 };

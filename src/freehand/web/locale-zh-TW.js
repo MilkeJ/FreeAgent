@@ -1646,4 +1646,10 @@ export default {
   "Remove worktree?": "移除工作樹？",
   "Remove skill?": "移除技能？",
   "restored": "已還原",
+  "Use /continuation [on|off]": "用法：/continuation [on|off]",
+  "model-directed continuation for this session (on/off)": "讓模型在本工作階段中自動繼續 (on/off)",
+  "Continuing in $1s · Esc cancels": "$1 秒後繼續 · Esc 取消",
+  "Continuation: off (this session)": "自動繼續：關閉（本工作階段）",
+  "Continuation: on · $1s delay · limit $2 (this session)": "自動繼續：開啟 · 延遲 $1 秒 · 上限 $2（本工作階段）",
+  "unlimited": "無限制",
 };

@@ -1876,4 +1876,12 @@ export default {
   "Remove worktree?": "Çalışma ağacı kaldırılsın mı?",
   "Remove skill?": "Beceri kaldırılsın mı?",
   "restored": "Geri yüklendi",
+  "Use /continuation [on|off]": "/continuation [on|off] kullanın",
+  "model-directed continuation for this session (on/off)":
+    "modelin bu oturumda kendi başına devam etmesine izin ver (on/off)",
+  "Continuing in $1s · Esc cancels": "$1 sn sonra devam edilecek · Esc ile iptal et",
+  "Continuation: off (this session)": "Otomatik devam: kapalı (bu oturum)",
+  "Continuation: on · $1s delay · limit $2 (this session)":
+    "Otomatik devam: açık · gecikme $1 sn · sınır $2 (bu oturum)",
+  "unlimited": "sınırsız",
 };
