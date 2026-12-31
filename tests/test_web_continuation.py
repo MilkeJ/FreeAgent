@@ -18,12 +18,22 @@ def test_continuation_command_and_countdown(tmp_path, chrome_page):
         e2e._press(page, "Enter", 13)
 
     try:
+        # A fast turn can finish before the browser receives the original settings acknowledgement.
+        page.eval("""window.realApi = api; api = async (path, body, signal) => {
+          const response = await realApi(path, body, signal);
+          if (body?.key === 'continuation' && body.value === true) {
+            await new Promise(resolve => window.releaseSetting = resolve);
+          }
+          return response;
+        };""")
         send("/continuation on")
-        page.wait_for("view.state?.continuation?.enabled")
+        page.wait_for("view.state?.continuation?.enabled && !!window.releaseSetting")
         assert not srv.requests
         send("First task")
         page.wait_for("$('hint').textContent.includes('Continuing in')")
         page.wait_for("$('log').innerText.includes('First finished')")
+        page.eval("releaseSetting(); new Promise(resolve => setTimeout(resolve, 0))")
+        assert page.eval("$('hint').textContent.includes('Continuing in') && !!view.state.continuation.deadline")
         assert len(srv.requests) == 2
         send("/continuation off")
         page.wait_for("!view.state.busy && !view.state.continuation.enabled")
