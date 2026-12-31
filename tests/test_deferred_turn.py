@@ -115,3 +115,31 @@ def test_unsuccessful_turn_cannot_leave_a_followup_for_the_next_request(host):
     app.worker.join(5)
     assert not app.busy and not srv.requests
     assert app.after_turn.take() is None
+
+
+def test_automatic_turn_uses_chat_settings_not_previous_queued_effort(tmp_path, monkeypatch):
+    session.save_setting("model", "gpt-6-astra")
+    session.save_setting("reasoning_effort", "medium")
+    session.save_setting("auth", "none")
+    d = session.create(tmp_path, interactive=True)
+    app = control.Controller(d, tmp_path)
+    seen = []
+
+    def turn(text, images):
+        seen.append((text, app.agent.cfg["model"], app.agent.cfg["reasoning_effort"]))
+        if text == "human follow-up":
+            assert app.after_turn.queue("automatic")
+            app.configure("model", "gpt-6.3-astra")
+        return True
+
+    try:
+        monkeypatch.setattr(app, "turn", turn)
+        app.busy = True
+        app.send("human follow-up", mode="queue")
+        app.set_queue_effort(app.waiting[0]["id"], "high")
+        app.work("first", [])
+        assert seen == [("first", "gpt-6-astra", "medium"), ("human follow-up", "gpt-6-astra", "high"),
+                        ("automatic", "gpt-6.3-astra", "medium")]
+        assert not app.pending and not app.busy
+    finally:
+        app.closed = True
